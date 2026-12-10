@@ -136,30 +136,87 @@ rm -f /tmp/lima.tar.gz
 
 ## Configure
 There are two main ways to create and/or configure VMs
-- CLI Args:
+### CLI Args:
 
-- Templaate file:
+```bash
+# Create and start
+limactl start --name=my-ubuntu --cpus=4 --memory=4 --disk=40 template:ubuntu-26.04
+
+# Create only
+limactl create --name=my-ubuntu --cpus=4 --memory=4 --disk=40 template:ubuntu-26.04
+# Then, start
+limactl start my-ubuntu
+```
+
+How to access to VM:
+1. Use shell
+
+```bash
+limactl shell my-ubuntu
+```
+2. ssh
+
+- Using direct ssh connection
+```bash
+ssh -F ~/.lima/my-ubuntu/ssh.config lima-my-ubuntu
+```
+- Use `~/.ssh/config` file: 
+
+Enable short ssh lima-<INSTANCE> commands. Add Include ~/.lima/*/ssh.config to the top of your host's ~/.ssh/config file. Once added, you can connect anywhere—including VS Code Remote-SSH, scp, or rsync—simply by referencing lima-my-ubuntu.
+
+- Connect manually:
+
+Connect manually without a config file. Retrieve the forwarded local port with limactl list --format '{{.SSHLocalPort}}' <INSTANCE> and connect via localhost:
+
+```bash
+ssh -p <PORT> -i ~/.lima/_config/user 127.0.0.1
+```
+
+### Template file based: Check the [docs](lima_templates.md)
+
+## Dependency management: Check the [docs](lima_dep_setup.md)
 
 ## Cache
 
 | Data Type | Default Path on Ubuntu | Contents |
 | --- | --- | --- |
-| Generated VMs | ~/.lima/<instance-name>/ | "VM disk (diffdisk), lima.yaml, cidata.iso, sockets, and logs."|
-| Extra Data Disks | ~/.lima/_disk/<disk-name>/ | Standalone qcow2 or raw disks created via limactl disk create. |
+| Generated VMs | ~/.lima/instance-name | "VM disk (diffdisk), lima.yaml, cidata.iso, sockets, and logs."|
+| Extra Data Disks | ~/.lima/_disk/<disk-name> | Standalone qcow2 or raw disks created via limactl disk create. |
 | Global Config & Keys | ~/.lima/_config/ | "Shared SSH keys (user, user.pub) and global default.yaml/override.yaml." |
 | Image Download Cache | ~/.cache/lima/download/by-url-sha256/ | "Downloaded cloud images (data), source URLs, digests, and converted copies (imgconv/)." |
 
-### Maintenance
-```bash
-limactl list                  # see VMs and their disk sizes
-limactl delete <name>         # removes ~/.lima/<name> (the VM's disk)
-limactl prune                 # clears the download cache
-du -sh ~/.lima ~/Library/Caches/lima   # macOS; use ~/.cache/lima on Linux
-```
+## Persistence
 
+1. Default Root Virtual Disk(Survives Restarts)
+• How it works. Every Lima instance uses a dedicated virtual disk image (disk or diffdisk) stored inside your instance directory (~/.lima/<INSTANCE>/).
+• Persistence behavior. Anything written to standard guest directories (like /home/<user>.linux, /var, or /opt) stays intact across VM stops and restarts (limactl stop and limactl start).
+• Limitation. If you run limactl delete <INSTANCE>, this root disk is erased along with the instance.
+
+2. Standalone Lima Disks (Survives VM Deletion)
+• Create a standalone disk. Run limactl disk create data --size 20GiB to create a persistent raw or qcow2 block device stored independently in ~/.lima/_disk/data.
+• Attach it to a VM. Stop your instance and run limactl edit <INSTANCE> --set '.additionalDisks += [{"name":"data"}]', or declare additionalDisks directly in your lima.yaml.
+• Automatic formatting and mounting. When the VM boots, Lima automatically formats the virtual block device (if unformatted) and mounts it inside the guest at /mnt/lima-data. Because this is a virtual block device rather than a host folder mount, it avoids sshfs or virtiofs overhead and supports Linux file permissions cleanly.
+
+
+3. Disabling Host Mounts Entirely
+
+If your goal is to prevent Lima from mounting your host folders at all while still keeping the persistence options above, you can disable mounts:
+• Clear mounts in YAML. Set mounts: [] in your lima.yaml configuration file to turn off the default read-only home directory mount.
+• Use Plain Mode. Start your VM with limactl start --plain (or set plain: true in YAML). Check the Lima Plain Mode Documentation to see how this disables all host mounts, port forwarding, and guest agents while still letting you transfer files manually via scp or rsync.
+
+
+## Security recommendations
+- Keep --mount-none enabled.
+- Do not forward your host SSH agent unless necessary.
+- Do not mount host credential directories.
+- Use separate Git worktrees for concurrent agents.
+- Keep API credentials inside the guest.
+- Review agent-generated commands and file changes.
+- Avoid granting unrestricted permissions to agents.
 
 ## Misc
-- Try to match the VM architecture with the host architecture. However, it is not mandatory. Therefore, the corresponding qemu packages can be classified as follows:
+
+- Try to match the VM architecture with the host architecture. However, it is not mandatory. Therefore, try to match qemu dependencies:
 
 ```text
 Architecture specific x86_64 machines. Not the host, it is for the virtual machine
@@ -170,7 +227,58 @@ qemu-system-aarch64: Run a 64-bit ARM operatin
 
 ```
 
+- How to define a user:
 
+```yaml
+user:
+  name: developer
+  comment: "AI Development User"
+  home: /home/developer
+  shell: /bin/bash
+  passwordlessSudo: true
 
-## AI Prompts
-> You are Ubuntu and virtual machine expert. How can I install and setup Lima VM? Do not skip installing and setting up the dependencies. Provide commands to check if the machine compatible. Explain step by step
+# You can now install AI agents under the custom user's account:
+provision:
+  - mode: user
+    script: |
+      #!/bin/bash
+      set -euxo pipefail
+
+      mkdir -p "$HOME/projects"
+
+      curl -fsSL https://claude.ai/install.sh | bash
+      curl -fsSL https://chatgpt.com/codex/install.sh | sh
+      curl -fsSL https://antigravity.google/cli/install.sh | bash
+
+```
+
+- List created VMs and available templates
+
+```bash
+limactl list
+# Directory of the created vm
+limactl list --format '{{.Dir}}' <INSTANCE_NAME>
+```
+
+- Delete VMs and all related files
+
+```bash
+# Stop the container first
+limactl stop <instance_name>
+# Delete
+limactl delete <instance_name>
+# The operations above do NOT delete the related files
+
+# Delete cached images that are no longer used by any remaining VMs
+limactl prune --keep-referred
+# Clear the entire cache (.cache/lima)
+limactl prune
+
+# Delete standalone disks
+limactl disk list # List first
+limactl disk delete <disk_name>
+
+# Delete other files manually
+rm -rf ~/.lima/_config
+
+```
