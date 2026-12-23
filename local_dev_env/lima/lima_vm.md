@@ -176,6 +176,27 @@ ssh -p <PORT> -i ~/.lima/_config/user 127.0.0.1
 
 ## Dependency management: Check the [docs](lima_dep_setup.md)
 
+
+## Usage
+```bash
+# Create
+# Using default templates
+limactl create --name=<instance_name> template:ubuntu-26.04
+# Using template file
+limactl create --name=<instance_name> ./path_to_template.yaml
+
+# Start
+limactl start <instance_name>
+
+# Access
+limactl shell <instance_name>
+# run exit command to exit
+
+# Stop
+limactl stop <instance_name> 
+```
+
+
 ## Cache
 
 | Data Type | Default Path on Ubuntu | Contents |
@@ -280,5 +301,19 @@ limactl disk delete <disk_name>
 
 # Delete other files manually
 rm -rf ~/.lima/_config
+
+```
+
+- How to pass username using cli
+```bash
+limactl create --name=<instance_name> --set='.user.name="myuser"'
+```
+
+- Parameters in yaml
+```text
+{{.Name}} -> instance name
+{{.Hostname}} ->
+
+{{.User}} -> username
 
 ```
