@@ -317,3 +317,15 @@ limactl create --name=<instance_name> --set='.user.name="myuser"'
 {{.User}} -> username
 
 ```
+
+- Copy files from/to host to/from VM
+```bash
+# One file
+limactl cp ./config.yaml <instance_name>:/tmp/
+# Several files
+limactl cp ./a.txt ./b.txt <instance_name>:/tmp/
+# A whole dir
+limactl cp -r ./project <instance_name>:/tmp/
+# VM to host
+limactl cp <instance_name>:/tmp/result.log ./
+```
